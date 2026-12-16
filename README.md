@@ -30,12 +30,16 @@ Commands exit with 0 on success and 1 on error. Use cron, Task Scheduler or a de
 
 ## Scope and payload
 
-Reads composer.lock with composer.json and/or npm package-lock.json v2/v3 with package.json in the same directory. This is a snapshot of locked dependencies, including development packages. Actual deployed versions may differ. Linked npm workspaces are skipped. Multiple versions of the same npm package are retained. The client never invokes a package manager or modifies project files.
+Reads composer.lock with composer.json and/or npm package-lock.json v2/v3 with package.json in the same directory. This is a snapshot of locked dependencies, including development packages. Actual deployed versions may differ. Linked npm workspaces are skipped. Multiple versions of the same npm package are retained.
+
+Upgrade the dashboard first. Since 0.1.2, `test` and `send` also run local update simulations and a Composer lock audit. Run them in a trusted project with the same PHP, extensions, Node.js, registry access and PATH as normal updates. The CLI needs proc_open. Composer plugins and project scripts are disabled. The npm dry run requires node_modules, enforces engine requirements and matches changes by installed name and version. Keep installed dependencies in sync with the lock file. Each command has a 180 second timeout. The offline `preview` and `status` commands skip these checks.
+
+An optional `candidate` contains the proposed upgrade or null when no upgrade was proposed. Missing means the check was unavailable or its output was not recognized. The optional `composer_audit` array contains Packagist advisory IDs. No command output is uploaded. Run `send` regularly to refresh these results.
 
 ```json
 {
     "schema_version": 1,
-    "reporter_version": "0.1.1",
+    "reporter_version": "0.1.2",
     "environment": { "php": "8.2.0" },
     "composer": [
         { "name": "example/library", "version": "1.2.1", "constraint": "^1.2", "dev": false, "direct": true }
@@ -52,8 +56,10 @@ Composer branch versions such as `dev-main` and `7.4.x-dev` include an optional 
 ```php
 use Uniquexor\ProjectReporter\Inventory;
 use Uniquexor\ProjectReporter\Reporter;
+use Uniquexor\ProjectReporter\UpdatePlan;
 
 $inventory = Inventory::collect( __DIR__ );
+$inventory = UpdatePlan::collect( __DIR__, $inventory );
 Reporter::fromEnvironment()->send( $inventory );
 ```
 

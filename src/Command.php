@@ -40,6 +40,14 @@
                     return 0;
                 }
 
+                $data = UpdatePlan::collect( $root, $data );
+                foreach ( [ 'composer', 'npm' ] as $group ) {
+
+                    if ( !empty( $data[ $group ] ) && !array_key_exists( 'candidate', $data[ $group ][0] ) ) {
+
+                        fwrite( STDERR, "Cannot determine available $group updates. Sending inventory without a plan.\n" );
+                    }
+                }
                 $reporter->send( $data, $action === 'test' );
                 echo $action === 'test' ? "Inventory validated.\n" : "Inventory submitted.\n";
                 return 0;

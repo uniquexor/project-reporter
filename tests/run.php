@@ -1,6 +1,7 @@
 <?php
     use Uniquexor\ProjectReporter\Inventory;
     use Uniquexor\ProjectReporter\Reporter;
+    use Uniquexor\ProjectReporter\UpdatePlan;
 
     require __DIR__ . '/../vendor/autoload.php';
 
@@ -21,6 +22,32 @@
         throw new RuntimeException( 'Unexpected npm inventory.' );
     }
 
+    $plan = UpdatePlan::composer( $composer, "Nothing to modify in lock file\n" );
+    if ( count( array_column( $plan, 'candidate' ) ) !== 4 || array_filter( array_column( $plan, 'candidate' ) ) ) {
+
+        throw new RuntimeException( 'No compatible upgrades.' );
+    }
+    $output = "Lock file operations: 0 installs, 2 updates, 0 removals\n"
+        . "  - Upgrading example/support (dev-main aaaaaaa => dev-main bbbbbbb)\n"
+        . "  - Downgrading example/app (1.1.0 => 1.0.0)\n";
+    $plan = UpdatePlan::composer( $composer, $output );
+    if ( $plan[1]['candidate'] !== 'dev-main bbbbbbb' || $plan[0]['candidate'] !== null
+        || array_key_exists( 'candidate', UpdatePlan::composer( $composer, 'Failed' )[0] ) ) {
+
+        throw new RuntimeException( 'Invalid Composer plan.' );
+    }
+    $audit = UpdatePlan::audit( $plan, '{"advisories":{"example/app":[{"advisoryId":"PKSA-test"}]}}' );
+    if ( $audit[0]['composer_audit'] !== [ 'PKSA-test' ] || $audit[1]['composer_audit'] !== [] ) {
+
+        throw new RuntimeException( 'Invalid audit result.' );
+    }
+    $output = "change @example/ui 3.1.1 => 3.2.0\n" . '{"added":5,"changed":1}';
+    $plan = UpdatePlan::npm( $npm, $output );
+    if ( $plan[0]['candidate'] !== '3.2.0' || $plan[2]['candidate'] !== null
+        || array_key_exists( 'candidate', UpdatePlan::npm( $npm, '{"changed":1}' )[0] ) ) {
+
+        throw new RuntimeException( 'Invalid npm plan.' );
+    }
     $rejected = 0;
     foreach ( [
         static fn(): array => Inventory::collect( __DIR__ ),
