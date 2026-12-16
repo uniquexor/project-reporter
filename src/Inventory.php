@@ -20,7 +20,7 @@
 
             if ( is_file( $root . '/package.json' ) && is_file( $root . '/package-lock.json' ) ) {
 
-                $groups['npm'] = self::npm( $root );
+                $groups['npm'] = array_values( self::npmByPath( $root ) );
             }
 
             if ( !$groups ) {
@@ -38,7 +38,7 @@
 
             return [
                 'schema_version' => 1,
-                'reporter_version' => '0.1.4',
+                'reporter_version' => '0.1.5',
                 'environment' => [ 'php' => PHP_VERSION ] + $framework,
             ] + $groups;
         }
@@ -105,7 +105,7 @@
          * @param string $root
          * @return array
          */
-        private static function npm( string $root ): array {
+        public static function npmByPath( string $root ): array {
 
             $lock = self::read( $root, 'package-lock.json' );
             $manifest = self::read( $root, 'package.json' );
@@ -126,7 +126,7 @@
 
                 $name = $package['name'] ?? $match[1];
                 $requirements = $path === 'node_modules/' . $name ? $direct : [];
-                $entries[] = self::entry( $name, $package['version'] ?? '', $requirements, $package['dev'] ?? false );
+                $entries[ $path ] = self::entry( $name, $package['version'] ?? '', $requirements, $package['dev'] ?? false );
             }
 
             return $entries;

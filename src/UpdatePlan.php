@@ -9,22 +9,97 @@
             if ( isset( $inventory['composer'] ) ) {
 
                 $options = [ '--no-ansi', '--no-plugins', '--no-scripts', '--no-interaction' ];
-                $output = self::run( $root, [
+                [ $output, $error ] = self::run( $root, [
                     'composer', 'update', '--dry-run', '--no-install', '--no-audit', '--no-progress', ...$options,
                 ] );
                 $inventory['composer'] = self::composer( $inventory['composer'], $output );
-                $audit = self::run( $root, [ 'composer', 'audit', '--locked', '--format=json', ...$options ], true );
+                if ( $inventory['composer'] && !array_key_exists( 'candidate', $inventory['composer'][0] ) ) {
+
+                    $inventory['plan_errors']['composer'] = $error ?? 'unrecognized_output';
+                }
+                [ $audit ] = self::run( $root, [ 'composer', 'audit', '--locked', '--format=json', ...$options ], true );
                 $inventory['composer'] = self::audit( $inventory['composer'], $audit );
             }
-            if ( isset( $inventory['npm'] ) && is_dir( $root . '/node_modules' ) ) {
+            if ( !empty( $inventory['npm'] ) ) {
 
-                $output = self::run( $root, [
-                    'npm', 'update', '--dry-run', '--ignore-scripts', '--engine-strict', '--json', '--no-progress',
+                $args = [
+                    'npm', 'update', '--ignore-scripts', '--engine-strict', '--json', '--no-progress',
                     '--no-audit', '--no-fund', '--no-color', '--fetch-retries=1',
-                ] );
-                $inventory['npm'] = self::npm( $inventory['npm'], $output );
+                ];
+                if ( is_dir( $root . '/node_modules' ) ) {
+
+                    [ $output, $error ] = self::run( $root, [ ...$args, '--dry-run' ] );
+                    $inventory['npm'] = self::npm( $inventory['npm'], $output );
+                } else {
+
+                    [ $inventory['npm'], $error ] = self::lockPlan( $root, $inventory['npm'], $args );
+                }
+                if ( !array_key_exists( 'candidate', $inventory['npm'][0] ) ) {
+
+                    $inventory['plan_errors']['npm'] = $error ?? 'unrecognized_output';
+                }
             }
             return $inventory;
+        }
+
+        // npm reports zero changes in lock-only dry runs. Let it write only to a private scratch directory.
+        private static function lockPlan( string $root, array $entries, array $args ): array {
+
+            $dir = sys_get_temp_dir() . '/project-reporter-' . bin2hex( random_bytes( 16 ) );
+            if ( !@mkdir( $dir, 0700 ) ) {
+
+                return [ $entries, 'tempfile_failed' ];
+            }
+            $files = [ 'package.json', 'package-lock.json' ];
+            if ( is_file( $root . '/.npmrc' ) ) {
+
+                $files[] = '.npmrc';
+            }
+            try {
+
+                foreach ( $files as $file ) {
+
+                    if ( !@copy( $root . '/' . $file, $dir . '/' . $file ) ) {
+
+                        return [ $entries, 'tempfile_failed' ];
+                    }
+                }
+                $before = Inventory::npmByPath( $dir );
+                if ( array_values( $before ) !== $entries ) {
+
+                    return [ $entries, 'unrecognized_output' ];
+                }
+                [ , $error ] = self::run( $dir, [
+                    ...$args, '--package-lock-only', '--package-lock=true', '--dry-run=false', '--include=dev', '--global=false',
+                ] );
+                if ( $error !== null ) {
+
+                    return [ $entries, $error ];
+                }
+                return [ self::compareLocks( $before, Inventory::npmByPath( $dir ) ), null ];
+            } catch ( \RuntimeException ) {
+
+                return [ $entries, 'unrecognized_output' ];
+            } finally {
+
+                foreach ( $files as $file ) {
+
+                    @unlink( $dir . '/' . $file );
+                }
+                @rmdir( $dir );
+            }
+        }
+
+        /** Match by installation path so that nested copies of the same package keep their own targets. */
+        public static function compareLocks( array $before, array $after ): array {
+
+            foreach ( $before as $path => $entry ) {
+
+                $next = $after[ $path ] ?? null;
+                $upgrade = $next && $entry['name'] === $next['name'] && version_compare( $next['version'], $entry['version'], '>' );
+                $before[ $path ]['candidate'] = $upgrade ? $next['version'] : null;
+            }
+            return array_values( $before );
         }
 
         public static function composer( array $entries, string $output ): array {
@@ -74,7 +149,8 @@
 
         public static function npm( array $entries, string $output ): array {
 
-            $start = strrpos( $output, '{' );
+            // npm 11 includes nested objects inside the summary.
+            $start = strpos( $output, '{' );
             $summary = $start === false ? null : json_decode( substr( $output, $start ), true );
             preg_match_all( '/^change (\S+) (\S+) => ([a-z0-9._+-]+)\s*$/im', $output, $matches, PREG_SET_ORDER );
             if ( ( $summary['changed'] ?? null ) !== count( $matches ) ) {
@@ -100,46 +176,47 @@
         }
 
         /** Capture only machine-readable results. Never include command diagnostics or repository URLs in the report. */
-        private static function run( string $root, array $args, bool $audit = false ): string {
+        private static function run( string $root, array $args, bool $audit = false ): array {
 
             if ( !function_exists( 'proc_open' ) ) {
 
-                return '';
+                return [ '', 'proc_open_unavailable' ];
             }
             $file = @tmpfile();
             if ( !$file ) {
 
-                return '';
+                return [ '', 'tempfile_failed' ];
             }
             $null = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
             $errors = $args[0] === 'composer' && !$audit ? [ 'redirect', 1 ] : [ 'file', $null, 'w' ];
             if ( PHP_OS_FAMILY === 'Windows' ) {
 
-                // Composer and npm are normally installed as .bat and .cmd launchers. Arguments above are fixed.
-                $args = [ 'cmd.exe', '/d', '/c', ...$args ];
+                // Quoting the launcher name can break npm.cmd's %~dp0 lookup. Only fixed CLI flags belong here.
+                $args = 'cmd.exe /d /c ' . implode( ' ', $args );
             }
             $process = @proc_open( $args, [ [ 'file', $null, 'r' ], $file, $errors ], $pipes, $root );
             if ( !is_resource( $process ) ) {
 
-                return '';
+                return [ '', 'start_failed' ];
             }
             $deadline = time() + 180;
             while ( ( $status = proc_get_status( $process ) )['running'] ) {
 
-                if ( time() >= $deadline || fstat( $file )['size'] > 4194304 ) {
+                $timeout = time() >= $deadline;
+                if ( $timeout || fstat( $file )['size'] > 4194304 ) {
 
                     proc_terminate( $process, 9 );
                     proc_close( $process );
-                    return '';
+                    return [ '', $timeout ? 'timeout' : 'output_limit' ];
                 }
                 usleep( 100000 );
             }
             proc_close( $process );
             if ( !in_array( $status['exitcode'], $audit ? [ 0, 1, 2, 3 ] : [ 0 ], true ) ) {
 
-                return '';
+                return [ '', in_array( $status['exitcode'], [ 127, 9009 ], true ) ? 'command_not_found' : 'command_failed' ];
             }
             rewind( $file );
-            return (string) stream_get_contents( $file, 4194304 );
+            return [ (string) stream_get_contents( $file, 4194304 ), null ];
         }
     }

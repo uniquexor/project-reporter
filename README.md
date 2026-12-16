@@ -44,14 +44,21 @@ In this mode success from a normal `send` confirms queueing only. The worker rea
 
 Reads composer.lock with composer.json and/or npm package-lock.json v2/v3 with package.json in the same directory. This is a snapshot of locked dependencies, including development packages. Actual deployed versions may differ. Linked npm workspaces are skipped. Multiple versions of the same npm package are retained.
 
-Upgrade the dashboard first. The worker or synchronous `send` runs local update simulations and a Composer lock audit. Run these in a trusted project with the same PHP, extensions, Node.js, registry access and PATH as normal updates. The CLI needs proc_open. Composer plugins and project scripts are disabled. The npm dry run requires node_modules, enforces engine requirements and matches changes by installed name and version. Keep installed dependencies in sync with the lock file. Each command has a 180 second timeout. Since 0.1.3, `test` only validates the inventory and endpoint. The offline `preview` and `status` commands also skip these checks.
+Upgrade the dashboard first. The worker or synchronous `send` runs local update checks and a Composer lock audit. Run these in a trusted project with the same PHP, extensions, Node.js, npm, registry access and PATH as normal updates. The CLI needs proc_open. Composer plugins and project scripts are disabled. Each command has a 180 second timeout. Since 0.1.3, `test` only validates the inventory and endpoint. The offline `preview` and `status` commands also skip these checks.
+
+- With `node_modules`, the reporter runs `npm update --dry-run` and matches proposed changes by installed name and version. Keep installed dependencies in sync with the lock file.
+- Without `node_modules`, it copies `package.json`, `package-lock.json` and the optional project `.npmrc` into a private temporary directory. It runs `npm update --package-lock-only` there, including dev dependencies, compares versions by package name and installation path, then removes the copies. This requires writable temporary storage. It does not install project dependencies or modify the original lock file. The result describes the locked dependency tree. Local paths and workspace packages outside the copied files may not resolve.
+
+Both npm checks use `--engine-strict` and `--ignore-scripts`. Use the same Node.js and npm versions as the build when possible.
 
 An optional `candidate` contains the proposed upgrade or null when no upgrade was proposed. Missing means the check was unavailable or its output was not recognized. The optional `composer_audit` array contains Packagist advisory IDs. No command output is uploaded. Run `send` regularly to refresh these results.
+
+Starting with 0.1.5, failed update checks include an optional `plan_errors` object keyed by package manager. For example, `{"npm":"timeout"}` indicates that the npm command exceeded the time limit. Only reason codes are sent. Older dashboards may reject reports containing this field.
 
 ```json
 {
     "schema_version": 1,
-    "reporter_version": "0.1.4",
+    "reporter_version": "0.1.5",
     "environment": { "php": "8.2.0" },
     "composer": [
         { "name": "example/library", "version": "1.2.1", "constraint": "^1.2", "dev": false, "direct": true }

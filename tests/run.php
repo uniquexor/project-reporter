@@ -27,6 +27,11 @@
     mkdir( $root, 0700 );
     try {
 
+        if ( UpdatePlan::collect( $root, [ 'npm' => [] ] ) !== [ 'npm' => [] ] ) {
+
+            throw new RuntimeException( 'An empty npm inventory needs no solver.' );
+        }
+
         $files = [ 'composer.json', 'composer.lock', 'package.json', 'package-lock.json' ];
         foreach ( $files as $file ) {
 
@@ -86,6 +91,25 @@
         throw new RuntimeException( 'Invalid audit result.' );
     }
     $output = "change @example/ui 3.1.1 => 3.2.0\n" . '{"added":5,"changed":1}';
+    $nested = "change @example/ui 3.1.1 => 3.2.0\n" . '{"change":[{"from":{"version":"3.1.1"}}],"changed":1}';
+    if ( UpdatePlan::npm( $npm, $nested ) !== UpdatePlan::npm( $npm, $output ) ) {
+
+        throw new RuntimeException( 'Nested npm summary was not recognized.' );
+    }
+
+    $before = Inventory::npmByPath( __DIR__ . '/fixture' );
+    $after = array_reverse( $before, true );
+    $after['node_modules/local/node_modules/@example/ui']['version'] = '2.1.0';
+    $after['node_modules/@example/ui']['version'] = '3.0.0';
+    $after['node_modules/local']['name'] = 'replacement';
+    $after['node_modules/local']['version'] = '9.0.0';
+    $locked = UpdatePlan::compareLocks( $before, $after );
+    if ( array_column( $locked, 'candidate' ) !== [ null, null, '2.1.0' ]
+        || array_column( $locked, 'version' ) !== array_column( $npm, 'version' ) ) {
+
+        throw new RuntimeException( 'Lock comparison must preserve order and match nested installations by path.' );
+    }
+
     $plan = UpdatePlan::npm( $npm, $output );
     if ( $plan[0]['candidate'] !== '3.2.0' || $plan[2]['candidate'] !== null
         || array_key_exists( 'candidate', UpdatePlan::npm( $npm, '{"changed":1}' )[0] ) ) {
