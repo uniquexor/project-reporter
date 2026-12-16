@@ -92,6 +92,13 @@
                 throw new RuntimeException( 'Transport error ' . curl_errno( $curl ) );
             }
 
+            // Dashboards with the original 0.1.5 reason list reject the new code.
+            if ( $code === 422 && ( $inventory['plan_errors']['npm'] ?? null ) === 'engine_mismatch' ) {
+
+                $inventory['plan_errors']['npm'] = 'command_failed';
+                $this->send( $inventory, $test );
+                return;
+            }
             $data = json_decode( $result, true );
             $valid = $test ? ( $data['validated'] ?? null ) === true : is_int( $data['reported_at'] ?? null );
             if ( $code !== 200 || !$valid ) {

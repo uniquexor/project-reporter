@@ -97,6 +97,19 @@
         throw new RuntimeException( 'Nested npm summary was not recognized.' );
     }
 
+    $failure = [ 'code' => 'EBADENGINE', 'detail' => "private text\nRequired: {\"node\":\">=22\"}\nActual:   {\"node\":\"v20.20.0\",\"npm\":\"11.12.1\"}" ];
+    $hint = UpdatePlan::engineHint( json_encode( [ 'error' => $failure ] ) );
+    if ( !str_contains( $hint, 'Node.js: running v20.20.0, required >=22' ) || !str_contains( $hint, 'PATH' )
+        || str_contains( $hint, 'private' ) || UpdatePlan::engineHint( '{"error":{"code":"ERESOLVE"}}' ) !== null ) {
+
+        throw new RuntimeException( 'Invalid Node.js version diagnostic.' );
+    }
+    $failure['detail'] = "Required: {\"npm\":\"^11.0.0\"}\nActual: {\"npm\":\"10.0.0\"}";
+    $hint = UpdatePlan::engineHint( json_encode( [ 'error' => $failure ] ) );
+    if ( !str_contains( $hint, 'npm: running 10.0.0, required ^11.0.0' ) || str_contains( $hint, 'Node.js: running' ) ) {
+
+        throw new RuntimeException( 'Invalid npm version diagnostic.' );
+    }
     $before = Inventory::npmByPath( __DIR__ . '/fixture' );
     $after = array_reverse( $before, true );
     $after['node_modules/local/node_modules/@example/ui']['version'] = '2.1.0';

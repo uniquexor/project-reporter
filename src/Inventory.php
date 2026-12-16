@@ -38,7 +38,7 @@
 
             return [
                 'schema_version' => 1,
-                'reporter_version' => '0.1.5',
+                'reporter_version' => '0.1.6',
                 'environment' => [ 'php' => PHP_VERSION ] + $framework,
             ] + $groups;
         }

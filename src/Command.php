@@ -63,12 +63,20 @@
 
                     $data = Inventory::collect( $root, $framework );
                     self::printCounts( $data );
-                    $data = UpdatePlan::collect( $root, $data );
+                    $data = UpdatePlan::collect( $root, $data, $npmHint );
                     foreach ( [ 'composer', 'npm' ] as $group ) {
 
                         if ( !empty( $data[ $group ] ) && !array_key_exists( 'candidate', $data[ $group ][0] ) ) {
 
-                            fwrite( STDERR, "Cannot determine available $group updates. Sending inventory without a plan.\n" );
+                            $reason = $data['plan_errors'][ $group ] ?? 'unrecognized_output';
+                            if ( $group === 'npm' && $npmHint !== null ) {
+
+                                fwrite( STDERR, $npmHint . PHP_EOL );
+                            } else {
+
+                                fwrite( STDERR, "Cannot determine available $group updates ($reason).\n" );
+                            }
+                            fwrite( STDERR, "Sending inventory without the $group update plan.\n" );
                         }
                     }
                     $reporter->send( $data );

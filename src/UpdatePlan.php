@@ -4,8 +4,9 @@
     final class UpdatePlan {
 
         /** A missing candidate means unknown. A null candidate means the solver found no upgrade. */
-        public static function collect( string $root, array $inventory ): array {
+        public static function collect( string $root, array $inventory, ?string &$npmHint = null ): array {
 
+            $npmHint = null;
             if ( isset( $inventory['composer'] ) ) {
 
                 $options = [ '--no-ansi', '--no-plugins', '--no-scripts', '--no-interaction' ];
@@ -28,11 +29,11 @@
                 ];
                 if ( is_dir( $root . '/node_modules' ) ) {
 
-                    [ $output, $error ] = self::run( $root, [ ...$args, '--dry-run' ] );
+                    [ $output, $error ] = self::runNpm( $root, [ ...$args, '--dry-run' ], $npmHint );
                     $inventory['npm'] = self::npm( $inventory['npm'], $output );
                 } else {
 
-                    [ $inventory['npm'], $error ] = self::lockPlan( $root, $inventory['npm'], $args );
+                    [ $inventory['npm'], $error ] = self::lockPlan( $root, $inventory['npm'], $args, $npmHint );
                 }
                 if ( !array_key_exists( 'candidate', $inventory['npm'][0] ) ) {
 
@@ -43,7 +44,7 @@
         }
 
         // npm reports zero changes in lock-only dry runs. Let it write only to a private scratch directory.
-        private static function lockPlan( string $root, array $entries, array $args ): array {
+        private static function lockPlan( string $root, array $entries, array $args, ?string &$npmHint ): array {
 
             $dir = sys_get_temp_dir() . '/project-reporter-' . bin2hex( random_bytes( 16 ) );
             if ( !@mkdir( $dir, 0700 ) ) {
@@ -69,9 +70,9 @@
 
                     return [ $entries, 'unrecognized_output' ];
                 }
-                [ , $error ] = self::run( $dir, [
+                [ , $error ] = self::runNpm( $dir, [
                     ...$args, '--package-lock-only', '--package-lock=true', '--dry-run=false', '--include=dev', '--global=false',
-                ] );
+                ], $npmHint );
                 if ( $error !== null ) {
 
                     return [ $entries, $error ];
@@ -175,6 +176,49 @@
             return $entries;
         }
 
+        private static function runNpm( string $root, array $args, ?string &$hint ): array {
+
+            [ $output, $error ] = self::run( $root, $args );
+            if ( $error === 'command_failed' ) {
+
+                $hint = self::engineHint( $output );
+                return [ '', $hint === null ? $error : 'engine_mismatch' ];
+            }
+            return [ $output, $error ];
+        }
+
+        /** Keep npm diagnostics local. Only print validated version fields from the error. */
+        public static function engineHint( string $output ): ?string {
+
+            $error = json_decode( $output, true )['error'] ?? null;
+            if ( ( $error['code'] ?? null ) !== 'EBADENGINE' ) {
+
+                return null;
+            }
+            $detail = is_string( $error['detail'] ?? null ) ? $error['detail'] : '';
+            $versions = [];
+            foreach ( [ 'Required', 'Actual' ] as $key ) {
+
+                if ( preg_match( '/^' . $key . ':[ \t]*(\{[^\r\n]*\})/m', $detail, $match ) ) {
+
+                    $versions[ $key ] = json_decode( $match[1], true );
+                }
+            }
+            $lines = [ 'Incompatible Node.js or npm version (EBADENGINE).' ];
+            foreach ( [ 'node' => 'Node.js', 'npm' => 'npm' ] as $key => $label ) {
+
+                $required = $versions['Required'][ $key ] ?? null;
+                $actual = $versions['Actual'][ $key ] ?? null;
+                if ( is_string( $required ) && preg_match( '/^[0-9vxX.*<>~=^| +_-]{1,120}$/D', $required )
+                    && is_string( $actual ) && preg_match( '/^v?[0-9.]{1,40}$/D', $actual ) ) {
+
+                    $lines[] = "$label: running $actual, required $required.";
+                }
+            }
+            $lines[] = 'Select compatible versions in the reporter PATH. Check node -v and npm -v, then rerun send.';
+            return implode( PHP_EOL, $lines );
+        }
+
         /** Capture only machine-readable results. Never include command diagnostics or repository URLs in the report. */
         private static function run( string $root, array $args, bool $audit = false ): array {
 
@@ -189,6 +233,7 @@
             }
             $null = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
             $errors = $args[0] === 'composer' && !$audit ? [ 'redirect', 1 ] : [ 'file', $null, 'w' ];
+            $argsForNpm = $args[0] === 'npm';
             if ( PHP_OS_FAMILY === 'Windows' ) {
 
                 // Quoting the launcher name can break npm.cmd's %~dp0 lookup. Only fixed CLI flags belong here.
@@ -214,7 +259,12 @@
             proc_close( $process );
             if ( !in_array( $status['exitcode'], $audit ? [ 0, 1, 2, 3 ] : [ 0 ], true ) ) {
 
-                return [ '', in_array( $status['exitcode'], [ 127, 9009 ], true ) ? 'command_not_found' : 'command_failed' ];
+                if ( in_array( $status['exitcode'], [ 127, 9009 ], true ) ) {
+
+                    return [ '', 'command_not_found' ];
+                }
+                rewind( $file );
+                return [ $argsForNpm ? (string) stream_get_contents( $file, 4194304 ) : '', 'command_failed' ];
             }
             rewind( $file );
             return [ (string) stream_get_contents( $file, 4194304 ), null ];

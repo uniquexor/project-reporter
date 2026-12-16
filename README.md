@@ -51,6 +51,8 @@ Upgrade the dashboard first. The worker or synchronous `send` runs local update 
 
 Both npm checks use `--engine-strict` and `--ignore-scripts`. Use the same Node.js and npm versions as the build when possible.
 
+For `EBADENGINE`, check the running and required versions printed by `send`. Select compatible versions in the shell or scheduled worker that runs the reporter. Verify with `node -v` and `npm -v`, then rerun `send`. Only the reason `engine_mismatch` goes to the dashboard. If it rejects the report with HTTP 422, the reporter retries with `command_failed` for compatibility.
+
 An optional `candidate` contains the proposed upgrade or null when no upgrade was proposed. Missing means the check was unavailable or its output was not recognized. The optional `composer_audit` array contains Packagist advisory IDs. No command output is uploaded. Run `send` regularly to refresh these results.
 
 Starting with 0.1.5, failed update checks include an optional `plan_errors` object keyed by package manager. For example, `{"npm":"timeout"}` indicates that the npm command exceeded the time limit. Only reason codes are sent. Older dashboards may reject reports containing this field.
@@ -58,7 +60,7 @@ Starting with 0.1.5, failed update checks include an optional `plan_errors` obje
 ```json
 {
     "schema_version": 1,
-    "reporter_version": "0.1.5",
+    "reporter_version": "0.1.6",
     "environment": { "php": "8.2.0" },
     "composer": [
         { "name": "example/library", "version": "1.2.1", "constraint": "^1.2", "dev": false, "direct": true }
