@@ -7,7 +7,9 @@
     $inventory = Inventory::collect( __DIR__ . '/fixture' );
     $composer = $inventory['composer'];
     $npm = $inventory['npm'];
-    if ( count( $composer ) !== 3 || !$composer[0]['direct'] || $composer[1]['direct'] || !$composer[2]['dev']
+    if ( count( $composer ) !== 4 || !$composer[0]['direct'] || $composer[1]['direct'] || !$composer[2]['dev']
+        || isset( $composer[0]['reference'] ) || isset( $composer[3]['reference'] )
+        || $composer[1]['reference'] !== str_repeat( 'a', 40 ) || $composer[2]['reference'] !== str_repeat( 'b', 40 )
         || str_contains( json_encode( $inventory ), 'example.invalid' ) ) {
 
         throw new RuntimeException( 'Unexpected Composer inventory.' );

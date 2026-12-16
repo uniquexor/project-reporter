@@ -36,7 +36,7 @@ Reads composer.lock with composer.json and/or npm package-lock.json v2/v3 with p
 ```json
 {
     "schema_version": 1,
-    "reporter_version": "0.1.0",
+    "reporter_version": "0.1.1",
     "environment": { "php": "8.2.0" },
     "composer": [
         { "name": "example/library", "version": "1.2.1", "constraint": "^1.2", "dev": false, "direct": true }
@@ -45,6 +45,8 @@ Reads composer.lock with composer.json and/or npm package-lock.json v2/v3 with p
 ```
 
 An absent lock file omits that group. Missing both lock files, invalid input, more than 5000 entries per group or more than 1 MiB per submission causes a failure. The client omits source URLs, integrity hashes and paths. Unsupported constraint strings are represented as null. Update and vulnerability analysis belongs to the receiver.
+
+Composer branch versions such as `dev-main` and `7.4.x-dev` include an optional `reference` with the full hexadecimal commit ID from `source.reference` or `dist.reference`. The `dev` flag still indicates a development dependency. Upgrade the dashboard before sending these reports. Older dashboards reject the extra field.
 
 ## PHP API
 

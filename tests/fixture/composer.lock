@@ -1,9 +1,10 @@
 {
     "packages": [
-        { "name": "example/app", "version": "1.1.0" },
-        { "name": "example/support", "version": "1.2.0", "source": { "url": "https://example.invalid/private" } }
+        { "name": "example/app", "version": "1.1.0", "source": { "reference": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
+        { "name": "example/support", "version": "dev-main", "source": { "url": "https://example.invalid/private", "reference": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } }
     ],
     "packages-dev": [
-        { "name": "example/test", "version": "2.0.0" }
+        { "name": "example/test", "version": "2.x-dev", "dist": { "reference": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } },
+        { "name": "example/invalid", "version": "dev-master", "source": { "reference": "https://example.invalid/private" } }
     ]
 }

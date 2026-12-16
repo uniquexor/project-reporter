@@ -38,7 +38,7 @@
 
             return [
                 'schema_version' => 1,
-                'reporter_version' => '0.1.0',
+                'reporter_version' => '0.1.1',
                 'environment' => [ 'php' => PHP_VERSION ] + $framework,
             ] + $groups;
         }
@@ -81,7 +81,20 @@
                 foreach ( $packages as $package ) {
 
                     $name = $package['name'] ?? '';
-                    $entries[] = self::entry( $name, $package['version'] ?? '', $direct, $group === 'packages-dev' );
+                    $entry = self::entry( $name, $package['version'] ?? '', $direct, $group === 'packages-dev' );
+                    if ( preg_match( '/^dev-.+|.+-dev$/iD', $entry['version'] ) ) {
+
+                        foreach ( [ 'source', 'dist' ] as $type ) {
+
+                            $reference = $package[ $type ]['reference'] ?? null;
+                            if ( is_string( $reference ) && preg_match( '/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/iD', $reference ) ) {
+
+                                $entry['reference'] = strtolower( $reference );
+                                break;
+                            }
+                        }
+                    }
+                    $entries[] = $entry;
                 }
             }
 
