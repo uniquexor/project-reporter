@@ -34,17 +34,14 @@
                 $reporter = Reporter::fromEnvironment();
                 if ( $action === 'status' ) {
 
-                    foreach ( [ 'composer', 'npm' ] as $group ) {
-
-                        echo $group . ': ' . ( isset( $data[ $group ] ) ? count( $data[ $group ] ) : 'absent' ) . PHP_EOL;
-                    }
-
+                    self::printCounts( $data );
                     echo "Local configuration OK.\n";
                     return 0;
                 }
 
                 if ( $action === 'test' ) {
 
+                    self::printCounts( $data );
                     $reporter->send( $data, true );
                     echo "Inventory validated.\n";
                     return 0;
@@ -64,7 +61,9 @@
                 }
                 $submit = static function () use ( $reporter, $root, $framework ): void {
 
-                    $data = UpdatePlan::collect( $root, Inventory::collect( $root, $framework ) );
+                    $data = Inventory::collect( $root, $framework );
+                    self::printCounts( $data );
+                    $data = UpdatePlan::collect( $root, $data );
                     foreach ( [ 'composer', 'npm' ] as $group ) {
 
                         if ( !empty( $data[ $group ] ) && !array_key_exists( 'candidate', $data[ $group ][0] ) ) {
@@ -92,5 +91,13 @@
             }
 
             return 1;
+        }
+
+        private static function printCounts( array $data ): void {
+
+            foreach ( [ 'composer', 'npm' ] as $group ) {
+
+                echo $group . ': ' . ( isset( $data[ $group ] ) ? count( $data[ $group ] ) : 'not configured' ) . PHP_EOL;
+            }
         }
     }

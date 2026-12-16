@@ -23,6 +23,49 @@
         throw new RuntimeException( 'Unexpected npm inventory.' );
     }
 
+    $root = __DIR__ . '/inventory-' . bin2hex( random_bytes( 6 ) );
+    mkdir( $root, 0700 );
+    try {
+
+        $files = [ 'composer.json', 'composer.lock', 'package.json', 'package-lock.json' ];
+        foreach ( $files as $file ) {
+
+            copy( __DIR__ . '/fixture/' . $file, $root . '/' . $file );
+        }
+        foreach ( $files as $file ) {
+
+            unlink( $root . '/' . $file );
+            $partial = Inventory::collect( $root );
+            $missing = str_starts_with( $file, 'composer' ) ? 'composer' : 'npm';
+            $expected = $inventory;
+            unset( $expected[ $missing ] );
+            if ( $partial !== $expected ) {
+
+                throw new RuntimeException( 'Unexpected inventory without ' . $file );
+            }
+            copy( __DIR__ . '/fixture/' . $file, $root . '/' . $file );
+        }
+        file_put_contents( $root . '/package.json', '{invalid' );
+        try {
+
+            Inventory::collect( $root );
+            throw new LogicException( 'Malformed manifest was ignored.' );
+        } catch ( RuntimeException $error ) {
+
+            if ( !str_contains( $error->getMessage(), 'package.json' ) ) {
+
+                throw $error;
+            }
+        }
+    } finally {
+
+        foreach ( glob( $root . '/*' ) as $file ) {
+
+            unlink( $file );
+        }
+        rmdir( $root );
+    }
+
     $plan = UpdatePlan::composer( $composer, "Nothing to modify in lock file\n" );
     if ( count( array_column( $plan, 'candidate' ) ) !== 4 || array_filter( array_column( $plan, 'candidate' ) ) ) {
 

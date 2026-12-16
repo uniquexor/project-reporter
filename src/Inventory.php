@@ -13,19 +13,19 @@
         public static function collect( string $root, array $framework = [] ): array {
 
             $groups = [];
-            if ( is_file( $root . '/composer.lock' ) ) {
+            if ( is_file( $root . '/composer.json' ) && is_file( $root . '/composer.lock' ) ) {
 
                 $groups['composer'] = self::composer( $root );
             }
 
-            if ( is_file( $root . '/package-lock.json' ) ) {
+            if ( is_file( $root . '/package.json' ) && is_file( $root . '/package-lock.json' ) ) {
 
                 $groups['npm'] = self::npm( $root );
             }
 
             if ( !$groups ) {
 
-                throw new RuntimeException( 'No composer.lock or package-lock.json in project root.' );
+                throw new RuntimeException( 'Neither Composer nor npm is configured. Expected a manifest and lock file in the project root.' );
             }
 
             foreach ( $groups as $entries ) {
@@ -38,7 +38,7 @@
 
             return [
                 'schema_version' => 1,
-                'reporter_version' => '0.1.3',
+                'reporter_version' => '0.1.4',
                 'environment' => [ 'php' => PHP_VERSION ] + $framework,
             ] + $groups;
         }
