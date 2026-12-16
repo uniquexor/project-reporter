@@ -1,6 +1,7 @@
 <?php
     use Uniquexor\ProjectReporter\Inventory;
     use Uniquexor\ProjectReporter\Reporter;
+    use Uniquexor\ProjectReporter\ReportQueue;
     use Uniquexor\ProjectReporter\UpdatePlan;
 
     require __DIR__ . '/../vendor/autoload.php';
@@ -69,4 +70,34 @@
         throw new RuntimeException( 'Expected invalid input to be rejected.' );
     }
 
+    $directory = __DIR__ . '/queue-' . bin2hex( random_bytes( 6 ) );
+    mkdir( $directory, 0700 );
+    try {
+
+        $queue = new ReportQueue( $directory );
+        $queue->enqueue();
+        $queue->enqueue();
+        try {
+
+            $queue->process( static fn() => throw new RuntimeException( 'Offline' ) );
+        } catch ( RuntimeException $error ) {
+
+            if ( $error->getMessage() !== 'Offline' ) {
+
+                throw $error;
+            }
+        }
+        $done = static fn() => true;
+        if ( !$queue->process( static fn() => $queue->enqueue() ) || !$queue->process( $done ) || $queue->process( $done ) ) {
+
+            throw new RuntimeException( 'Lost or duplicated a pending refresh.' );
+        }
+    } finally {
+
+        foreach ( glob( $directory . '/*' ) as $file ) {
+
+            unlink( $file );
+        }
+        rmdir( $directory );
+    }
     echo "Inventory checks passed.\n";

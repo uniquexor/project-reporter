@@ -21,7 +21,10 @@
                     throw new RuntimeException( 'Usage: project-reporter preview|status|test|send' );
                 }
 
-                $data = Inventory::collect( $root, $framework );
+                if ( $action !== 'send' ) {
+
+                    $data = Inventory::collect( $root, $framework );
+                }
                 if ( $action === 'preview' ) {
 
                     echo json_encode( $data, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) . PHP_EOL;
@@ -40,16 +43,45 @@
                     return 0;
                 }
 
-                $data = UpdatePlan::collect( $root, $data );
-                foreach ( [ 'composer', 'npm' ] as $group ) {
+                if ( $action === 'test' ) {
 
-                    if ( !empty( $data[ $group ] ) && !array_key_exists( 'candidate', $data[ $group ][0] ) ) {
-
-                        fwrite( STDERR, "Cannot determine available $group updates. Sending inventory without a plan.\n" );
-                    }
+                    $reporter->send( $data, true );
+                    echo "Inventory validated.\n";
+                    return 0;
                 }
-                $reporter->send( $data, $action === 'test' );
-                echo $action === 'test' ? "Inventory validated.\n" : "Inventory submitted.\n";
+                $directory = $_ENV['PROJECT_REPORTER_QUEUE'] ?? getenv( 'PROJECT_REPORTER_QUEUE' );
+                $queue = $directory ? new ReportQueue( $directory ) : null;
+                $worker = getenv( 'PROJECT_REPORTER_WORKER' ) === '1';
+                if ( $queue && !$worker ) {
+
+                    $queue->enqueue();
+                    echo "Inventory queued for background checks and submission.\n";
+                    return 0;
+                }
+                if ( $worker && !$queue ) {
+
+                    throw new RuntimeException( 'PROJECT_REPORTER_QUEUE is required for the worker.' );
+                }
+                $submit = static function () use ( $reporter, $root, $framework ): void {
+
+                    $data = UpdatePlan::collect( $root, Inventory::collect( $root, $framework ) );
+                    foreach ( [ 'composer', 'npm' ] as $group ) {
+
+                        if ( !empty( $data[ $group ] ) && !array_key_exists( 'candidate', $data[ $group ][0] ) ) {
+
+                            fwrite( STDERR, "Cannot determine available $group updates. Sending inventory without a plan.\n" );
+                        }
+                    }
+                    $reporter->send( $data );
+                    echo "Inventory submitted.\n";
+                };
+                if ( $queue ) {
+
+                    $queue->process( $submit );
+                } else {
+
+                    $submit();
+                }
                 return 0;
             } catch ( RuntimeException $error ) {
 

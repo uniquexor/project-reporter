@@ -24,22 +24,34 @@ vendor/bin/project-reporter send
 - **preview** prints the inventory locally without credentials. Review private package names and version constraints before enabling transmission.
 - **status** validates local settings and prints package counts without a network request.
 - **test** posts the inventory with `validate_only: true` and expects `{"validated":true}`. No report is stored by a compatible dashboard.
-- **send** posts the inventory and expects HTTP 200 and an integer `reported_at`. Each submission replaces the previous snapshot.
+- **send** queues a refresh when configured, otherwise it runs checks and posts the inventory immediately. Each successful submission replaces the previous snapshot.
 
 Commands exit with 0 on success and 1 on error. Use cron, Task Scheduler or a deployment job to run send. The HTTP client disables redirects and retries once on transport errors and HTTP 502, 503 or 504. For a trusted local test environment only, `PROJECT_REPORTER_ALLOW_HTTP=1` permits cleartext HTTP, which exposes the token on the network.
+
+## Background checks
+
+Set `PROJECT_REPORTER_QUEUE` to an existing private writable directory outside the web root, unique to this project. Schedule the same command with `PROJECT_REPORTER_WORKER=1` under the same account on the project host. Only the worker should have that flag. For example, run the following every minute from the project directory with the usual environment:
+
+```sh
+PROJECT_REPORTER_WORKER=1 php yii reporter/send
+# For standalone projects use the following command instead.
+PROJECT_REPORTER_WORKER=1 vendor/bin/project-reporter send
+```
+
+In this mode success from a normal `send` confirms queueing only. The worker reads the current lock files, runs checks and submits the report. Repeated requests coalesce into one pending refresh. Failed submissions and requests made during processing stay pending for the next run. Monitor the worker logs. The queue contains a random marker and locks only. Without a worker, queued reports will never reach the dashboard.
 
 ## Scope and payload
 
 Reads composer.lock with composer.json and/or npm package-lock.json v2/v3 with package.json in the same directory. This is a snapshot of locked dependencies, including development packages. Actual deployed versions may differ. Linked npm workspaces are skipped. Multiple versions of the same npm package are retained.
 
-Upgrade the dashboard first. Since 0.1.2, `test` and `send` also run local update simulations and a Composer lock audit. Run them in a trusted project with the same PHP, extensions, Node.js, registry access and PATH as normal updates. The CLI needs proc_open. Composer plugins and project scripts are disabled. The npm dry run requires node_modules, enforces engine requirements and matches changes by installed name and version. Keep installed dependencies in sync with the lock file. Each command has a 180 second timeout. The offline `preview` and `status` commands skip these checks.
+Upgrade the dashboard first. The worker or synchronous `send` runs local update simulations and a Composer lock audit. Run these in a trusted project with the same PHP, extensions, Node.js, registry access and PATH as normal updates. The CLI needs proc_open. Composer plugins and project scripts are disabled. The npm dry run requires node_modules, enforces engine requirements and matches changes by installed name and version. Keep installed dependencies in sync with the lock file. Each command has a 180 second timeout. Since 0.1.3, `test` only validates the inventory and endpoint. The offline `preview` and `status` commands also skip these checks.
 
 An optional `candidate` contains the proposed upgrade or null when no upgrade was proposed. Missing means the check was unavailable or its output was not recognized. The optional `composer_audit` array contains Packagist advisory IDs. No command output is uploaded. Run `send` regularly to refresh these results.
 
 ```json
 {
     "schema_version": 1,
-    "reporter_version": "0.1.2",
+    "reporter_version": "0.1.3",
     "environment": { "php": "8.2.0" },
     "composer": [
         { "name": "example/library", "version": "1.2.1", "constraint": "^1.2", "dev": false, "direct": true }
