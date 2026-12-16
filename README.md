@@ -4,11 +4,10 @@ A framework-independent PHP CLI and library for sending a Composer and npm depen
 
 ## Install
 
-Requires PHP 8.1+ and ext-curl. For Yii 2, use the [console extension](https://github.com/uniquexor/yii2-project-reporter) instead. To install directly from GitHub, run these commands in the consuming project.
+Requires PHP 8.1+ and ext-curl. For Yii 2, use the [console extension](https://github.com/uniquexor/yii2-project-reporter) instead. Install [Project Reporter from Packagist](https://packagist.org/packages/uniquexor/project-reporter) in the consuming project.
 
 ```sh
-composer config repositories.project-reporter vcs https://github.com/uniquexor/project-reporter
-composer require "uniquexor/project-reporter:^0.1"
+composer require uniquexor/project-reporter
 ```
 
 ## Run
