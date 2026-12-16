@@ -1,0 +1,8 @@
+{
+    "require": {
+        "example/app": "^1.0"
+    },
+    "require-dev": {
+        "example/test": "^2"
+    }
+}

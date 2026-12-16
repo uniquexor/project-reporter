@@ -1,0 +1,6 @@
+{
+    "dependencies": {
+        "@example/ui": "^3",
+        "local": "file:../local"
+    }
+}

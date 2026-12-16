@@ -1,0 +1,59 @@
+# Project Reporter
+
+A framework-independent PHP CLI and library for sending a Composer and npm dependency inventory to a Project Dashboard endpoint.
+
+## Install
+
+Requires PHP 8.1+ and ext-curl. For Yii 2, use the [console extension](https://github.com/uniquexor/yii2-project-reporter) instead. To install directly from GitHub, run these commands in the consuming project.
+
+```sh
+composer config repositories.project-reporter vcs https://github.com/uniquexor/project-reporter
+composer require "uniquexor/project-reporter:^0.1"
+```
+
+## Run
+
+Run from the project root. Provide `PROJECT_REPORTER_URL` (the complete HTTPS URL including the project ID) and `PROJECT_REPORTER_TOKEN` (the raw 64-character hexadecimal token without the Bearer prefix) through the process environment. The standalone command does not load .env files. Keep the token out of command arguments, logs and version control.
+
+```sh
+vendor/bin/project-reporter preview
+vendor/bin/project-reporter status
+vendor/bin/project-reporter test
+vendor/bin/project-reporter send
+```
+
+- **preview** prints the inventory locally without credentials. Review private package names and version constraints before enabling transmission.
+- **status** validates local settings and prints package counts without a network request.
+- **test** posts the inventory with `validate_only: true` and expects `{"validated":true}`. No report is stored by a compatible dashboard.
+- **send** posts the inventory and expects HTTP 200 and an integer `reported_at`. Each submission replaces the previous snapshot.
+
+Commands exit with 0 on success and 1 on error. Use cron, Task Scheduler or a deployment job to run send. The HTTP client disables redirects and retries once on transport errors and HTTP 502, 503 or 504. For a trusted local test environment only, `PROJECT_REPORTER_ALLOW_HTTP=1` permits cleartext HTTP, which exposes the token on the network.
+
+## Scope and payload
+
+Reads composer.lock with composer.json and/or npm package-lock.json v2/v3 with package.json in the same directory. This is a snapshot of locked dependencies, including development packages. Actual deployed versions may differ. Linked npm workspaces are skipped. Multiple versions of the same npm package are retained. The client never invokes a package manager or modifies project files.
+
+```json
+{
+    "schema_version": 1,
+    "reporter_version": "0.1.0",
+    "environment": { "php": "8.2.0" },
+    "composer": [
+        { "name": "example/library", "version": "1.2.1", "constraint": "^1.2", "dev": false, "direct": true }
+    ]
+}
+```
+
+An absent lock file omits that group. Missing both lock files, invalid input, more than 5000 entries per group or more than 1 MiB per submission causes a failure. The client omits source URLs, integrity hashes and paths. Unsupported constraint strings are represented as null. Update and vulnerability analysis belongs to the receiver.
+
+## PHP API
+
+```php
+use Uniquexor\ProjectReporter\Inventory;
+use Uniquexor\ProjectReporter\Reporter;
+
+$inventory = Inventory::collect( __DIR__ );
+Reporter::fromEnvironment()->send( $inventory );
+```
+
+For local tests run `composer install` and `composer test` from this repository.

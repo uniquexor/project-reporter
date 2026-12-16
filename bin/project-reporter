@@ -1,0 +1,7 @@
+#!/usr/bin/env php
+<?php
+    use Uniquexor\ProjectReporter\Command;
+
+    require $_composer_autoload_path ?? dirname( __DIR__ ) . '/vendor/autoload.php';
+
+    exit( Command::run( $argv[1] ?? '', getcwd() ) );

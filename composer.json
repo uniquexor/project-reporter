@@ -1,0 +1,20 @@
+{
+    "name": "uniquexor/project-reporter",
+    "description": "Collect Composer and npm dependency inventories from lock files",
+    "type": "library",
+    "require": {
+        "php": ">=8.1",
+        "ext-curl": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "Uniquexor\\ProjectReporter\\": "src/"
+        }
+    },
+    "bin": [
+        "bin/project-reporter"
+    ],
+    "scripts": {
+        "test": "@php tests/run.php"
+    }
+}

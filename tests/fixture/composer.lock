@@ -1,0 +1,9 @@
+{
+    "packages": [
+        { "name": "example/app", "version": "1.1.0" },
+        { "name": "example/support", "version": "1.2.0", "source": { "url": "https://example.invalid/private" } }
+    ],
+    "packages-dev": [
+        { "name": "example/test", "version": "2.0.0" }
+    ]
+}
