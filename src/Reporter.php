@@ -92,6 +92,11 @@
                 throw new RuntimeException( 'Transport error ' . curl_errno( $curl ) );
             }
 
+            if ( $code === 422 && isset( $inventory['environment']['php_id'] ) ) {
+                unset( $inventory['environment']['php_id'], $inventory['environment']['node_id'], $inventory['environment']['composer_id'] );
+                $this->send( $inventory, $test );
+                return;
+            }
             // Dashboards with the original 0.1.5 reason list reject the new code.
             if ( $code === 422 && ( $inventory['plan_errors']['npm'] ?? null ) === 'engine_mismatch' ) {
 

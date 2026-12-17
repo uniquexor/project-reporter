@@ -7,6 +7,10 @@
     require __DIR__ . '/../vendor/autoload.php';
 
     $inventory = Inventory::collect( __DIR__ . '/fixture' );
+    $runtimeId = substr( hash( 'sha256', "php\n" . ( realpath( PHP_BINARY ) ?: PHP_BINARY ) . "\n" . ( php_ini_loaded_file() ?: '' ) ), 0, 24 );
+    if ( $inventory['environment']['php_id'] !== $runtimeId || $inventory['reporter_version'] !== '0.1.7' ) {
+        throw new RuntimeException( 'Runtime identification failed.' );
+    }
     $composer = $inventory['composer'];
     $npm = $inventory['npm'];
     if ( count( $composer ) !== 4 || !$composer[0]['direct'] || $composer[1]['direct'] || !$composer[2]['dev']
@@ -44,6 +48,7 @@
             $missing = str_starts_with( $file, 'composer' ) ? 'composer' : 'npm';
             $expected = $inventory;
             unset( $expected[ $missing ] );
+            unset( $expected['environment'][ $missing === 'npm' ? 'node_id' : 'composer_id' ] );
             if ( $partial !== $expected ) {
 
                 throw new RuntimeException( 'Unexpected inventory without ' . $file );

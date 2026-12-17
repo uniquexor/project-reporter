@@ -38,9 +38,37 @@
 
             return [
                 'schema_version' => 1,
-                'reporter_version' => '0.1.6',
-                'environment' => [ 'php' => PHP_VERSION ] + $framework,
+                'reporter_version' => '0.1.7',
+                'environment' => self::environment( $groups ) + $framework,
             ] + $groups;
+        }
+
+        /** Match the server report without disclosing local paths to the project endpoint. */
+        private static function environment( array $groups ): array {
+
+            $binary = realpath( PHP_BINARY ) ?: PHP_BINARY;
+            $ini = php_ini_loaded_file() ?: '';
+            $environment = [
+                'php' => PHP_VERSION,
+                'php_id' => substr( hash( 'sha256', "php\n$binary\n$ini" ), 0, 24 ),
+            ];
+            foreach ( [ 'node' => 'npm', 'composer' => 'composer' ] as $kind => $group ) {
+                if ( !isset( $groups[$group] ) ) {
+                    continue;
+                }
+                $name = $kind . ( PHP_OS_FAMILY === 'Windows' ? ( $kind === 'node' ? '.exe' : '.phar' ) : '' );
+                foreach ( explode( PATH_SEPARATOR, (string) getenv( 'PATH' ) ) as $dir ) {
+                    if ( !$dir ) {
+                        continue;
+                    }
+                    $path = @realpath( $dir . DIRECTORY_SEPARATOR . $name );
+                    if ( $path && @is_file( $path ) && ( @is_executable( $path ) || $name === 'composer.phar' ) ) {
+                        $environment[$kind . '_id'] = substr( hash( 'sha256', "$kind\n$path\n" ), 0, 24 );
+                        break;
+                    }
+                }
+            }
+            return $environment;
         }
 
         /**

@@ -42,6 +42,8 @@ In this mode success from a normal `send` confirms queueing only. The worker rea
 
 ## Scope and payload
 
+Version 0.1.7 adds runtime identifiers to the environment. The PHP CLI identifier is the first 24 hexadecimal characters of SHA-256 over the kind, canonical binary path and loaded ini path separated by newlines. Node and Composer use the first matching executable in PATH and an empty ini path. Only identifiers are sent. The dashboard can match these to the linked server inventory. Web PHP must be selected independently. A 422 response triggers a compatibility retry without these identifiers.
+
 Reads composer.lock with composer.json and/or npm package-lock.json v2/v3 with package.json in the same directory. This is a snapshot of locked dependencies, including development packages. Actual deployed versions may differ. Linked npm workspaces are skipped. Multiple versions of the same npm package are retained.
 
 Upgrade the dashboard first. The worker or synchronous `send` runs local update checks and a Composer lock audit. Run these in a trusted project with the same PHP, extensions, Node.js, npm, registry access and PATH as normal updates. The CLI needs proc_open. Composer plugins and project scripts are disabled. Each command has a 180 second timeout. Since 0.1.3, `test` only validates the inventory and endpoint. The offline `preview` and `status` commands also skip these checks.
