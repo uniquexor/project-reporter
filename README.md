@@ -2,6 +2,8 @@
 
 A framework-independent PHP CLI and library for sending a Composer and npm dependency inventory to a Project Dashboard endpoint.
 
+Version 0.1.8 reports the exact Node.js and npm versions for projects with an npm lockfile. The reporter runs `node --version` and `npm --version` in the project directory using its own PATH. If either probe fails, the dashboard can still use the server inventory. No executable paths are transmitted.
+
 ## Install
 
 Requires PHP 8.1+ and ext-curl. For Yii 2, use the [console extension](https://github.com/uniquexor/yii2-project-reporter) instead. Install [Project Reporter from Packagist](https://packagist.org/packages/uniquexor/project-reporter) in the consuming project.

@@ -7,8 +7,12 @@
     require __DIR__ . '/../vendor/autoload.php';
 
     $inventory = Inventory::collect( __DIR__ . '/fixture' );
+    if ( getenv( 'TEST_NODE_VERSION' ) && ( ( $inventory['environment']['node'] ?? null ) !== getenv( 'TEST_NODE_VERSION' )
+        || ( $inventory['environment']['npm'] ?? null ) !== getenv( 'TEST_NPM_VERSION' ) ) ) {
+        throw new RuntimeException( 'Project Node.js and npm versions do not match PATH.' );
+    }
     $runtimeId = substr( hash( 'sha256', "php\n" . ( realpath( PHP_BINARY ) ?: PHP_BINARY ) . "\n" . ( php_ini_loaded_file() ?: '' ) ), 0, 24 );
-    if ( $inventory['environment']['php_id'] !== $runtimeId || $inventory['reporter_version'] !== '0.1.7' ) {
+    if ( $inventory['environment']['php_id'] !== $runtimeId || $inventory['reporter_version'] !== '0.1.8' ) {
         throw new RuntimeException( 'Runtime identification failed.' );
     }
     $composer = $inventory['composer'];
@@ -49,6 +53,9 @@
             $expected = $inventory;
             unset( $expected[ $missing ] );
             unset( $expected['environment'][ $missing === 'npm' ? 'node_id' : 'composer_id' ] );
+            if ( $missing === 'npm' ) {
+                unset( $expected['environment']['node'], $expected['environment']['npm'] );
+            }
             if ( $partial !== $expected ) {
 
                 throw new RuntimeException( 'Unexpected inventory without ' . $file );

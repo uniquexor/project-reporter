@@ -38,13 +38,13 @@
 
             return [
                 'schema_version' => 1,
-                'reporter_version' => '0.1.7',
-                'environment' => self::environment( $groups ) + $framework,
+                'reporter_version' => '0.1.8',
+                'environment' => self::environment( $groups, $root ) + $framework,
             ] + $groups;
         }
 
         /** Match the server report without disclosing local paths to the project endpoint. */
-        private static function environment( array $groups ): array {
+        private static function environment( array $groups, string $root ): array {
 
             $binary = realpath( PHP_BINARY ) ?: PHP_BINARY;
             $ini = php_ini_loaded_file() ?: '';
@@ -67,6 +67,9 @@
                         break;
                     }
                 }
+            }
+            if ( isset( $groups['npm'] ) ) {
+                $environment += UpdatePlan::nodeEnvironment( $root );
             }
             return $environment;
         }

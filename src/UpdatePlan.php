@@ -3,6 +3,20 @@
 
     final class UpdatePlan {
 
+        /** Probe the same launchers and working directory used for dependency checks. */
+        public static function nodeEnvironment( string $root ): array {
+
+            $versions = [];
+            foreach ( [ 'node', 'npm' ] as $tool ) {
+                [ $output, $error ] = self::run( $root, [ $tool, '--version' ], false, 8 );
+                if ( $error || !preg_match( '/^v?(\d{1,3}\.\d{1,3}\.\d{1,3})$/D', trim( $output ), $match ) ) {
+                    return [];
+                }
+                $versions[$tool] = $match[1];
+            }
+            return $versions;
+        }
+
         /** A missing candidate means unknown. A null candidate means the solver found no upgrade. */
         public static function collect( string $root, array $inventory, ?string &$npmHint = null ): array {
 
@@ -220,7 +234,7 @@
         }
 
         /** Capture only machine-readable results. Never include command diagnostics or repository URLs in the report. */
-        private static function run( string $root, array $args, bool $audit = false ): array {
+        private static function run( string $root, array $args, bool $audit = false, int $seconds = 180 ): array {
 
             if ( !function_exists( 'proc_open' ) ) {
 
@@ -244,7 +258,7 @@
 
                 return [ '', 'start_failed' ];
             }
-            $deadline = time() + 180;
+            $deadline = time() + $seconds;
             while ( ( $status = proc_get_status( $process ) )['running'] ) {
 
                 $timeout = time() >= $deadline;
