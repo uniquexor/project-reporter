@@ -12,7 +12,7 @@
         throw new RuntimeException( 'Project Node.js and npm versions do not match PATH.' );
     }
     $runtimeId = substr( hash( 'sha256', "php\n" . ( realpath( PHP_BINARY ) ?: PHP_BINARY ) . "\n" . ( php_ini_loaded_file() ?: '' ) ), 0, 24 );
-    if ( $inventory['environment']['php_id'] !== $runtimeId || $inventory['reporter_version'] !== '0.1.8' ) {
+    if ( $inventory['environment']['php_id'] !== $runtimeId || $inventory['reporter_version'] !== '0.1.9' ) {
         throw new RuntimeException( 'Runtime identification failed.' );
     }
     $composer = $inventory['composer'];
@@ -61,6 +61,36 @@
                 throw new RuntimeException( 'Unexpected inventory without ' . $file );
             }
             copy( __DIR__ . '/fixture/' . $file, $root . '/' . $file );
+        }
+        // Simulate an npm CLI that returns only a count, then updates the scratch lock.
+        $path = getenv( 'PATH' );
+        $windows = PHP_OS_FAMILY === 'Windows';
+        $launcher = $root . ( $windows ? '/npm.cmd' : '/npm' );
+        mkdir( $root . '/node_modules' );
+        try {
+
+            $command = '"' . PHP_BINARY . '" "' . __DIR__ . '/npm-stub.php"';
+            file_put_contents( $launcher, $windows ? "@echo off\r\n$command %*\r\n" : "#!/bin/sh\nexec $command \"\$@\"\n" );
+            chmod( $launcher, 0700 );
+            putenv( 'PATH=' . $root . PATH_SEPARATOR . $path );
+            $plan = UpdatePlan::collect( $root, [ 'npm' => $npm ] );
+            if ( array_column( $plan['npm'], 'candidate' ) !== [ '3.2.0', null, null ]
+                || ( $plan['npm_diagnostic'] ?? null ) !== [ 'dry_run' => 'count_mismatch', 'changed' => 1, 'parsed' => 0 ]
+                || isset( $plan['plan_errors'] ) || array_values( Inventory::npmByPath( $root ) ) !== $npm ) {
+
+                throw new RuntimeException( 'Expected an isolated lock comparison after an incomplete npm dry run.' );
+            }
+            touch( $root . '/fail-dry-run' );
+            $failed = UpdatePlan::collect( $root, [ 'npm' => $npm ] );
+            if ( isset( $failed['npm_diagnostic'] ) || ( $failed['plan_errors']['npm'] ?? null ) !== 'command_failed' || $failed['npm'] !== $npm ) {
+
+                throw new RuntimeException( 'A failed npm command must not trigger a lock comparison.' );
+            }
+        } finally {
+
+            putenv( 'PATH=' . $path );
+            unlink( $launcher );
+            rmdir( $root . '/node_modules' );
         }
         file_put_contents( $root . '/package.json', '{invalid' );
         try {
@@ -136,6 +166,14 @@
     }
 
     $plan = UpdatePlan::npm( $npm, $output );
+    foreach ( [ '' => 'empty_output', 'private' => 'missing_json', '{' => 'invalid_json', '{}' => 'invalid_count',
+        '{"changed":"1"}' => 'invalid_count' ] as $raw => $reason ) {
+
+        if ( UpdatePlan::npm( $npm, $raw, $detail ) !== $npm || $detail !== [ 'dry_run' => $reason ] ) {
+
+            throw new RuntimeException( 'Invalid npm diagnostic for ' . $reason );
+        }
+    }
     if ( $plan[0]['candidate'] !== '3.2.0' || $plan[2]['candidate'] !== null
         || array_key_exists( 'candidate', UpdatePlan::npm( $npm, '{"changed":1}' )[0] ) ) {
 

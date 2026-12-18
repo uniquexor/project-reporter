@@ -2,7 +2,9 @@
 
 A framework-independent PHP CLI and library for sending a Composer and npm dependency inventory to a Project Dashboard endpoint.
 
-Version 0.1.8 reports the exact Node.js and npm versions for projects with an npm lockfile. The reporter runs `node --version` and `npm --version` in the project directory using its own PATH. If either probe fails, the dashboard can still use the server inventory. No executable paths are transmitted.
+Version 0.1.9 explains unrecognized npm dry runs and retries them using an isolated lock file comparison. Older dashboards receive the update plan without the new diagnostic if they reject it.
+
+Since 0.1.8 the reporter reports the exact Node.js and npm versions for projects with an npm lockfile. It runs `node --version` and `npm --version` in the project directory using its own PATH. If either probe fails, the dashboard can still use the server inventory. No executable paths are transmitted.
 
 ## Install
 
@@ -51,9 +53,11 @@ Reads composer.lock with composer.json and/or npm package-lock.json v2/v3 with p
 Upgrade the dashboard first. The worker or synchronous `send` runs local update checks and a Composer lock audit. Run these in a trusted project with the same PHP, extensions, Node.js, npm, registry access and PATH as normal updates. The CLI needs proc_open. Composer plugins and project scripts are disabled. Each command has a 180 second timeout. Since 0.1.3, `test` only validates the inventory and endpoint. The offline `preview` and `status` commands also skip these checks.
 
 - With `node_modules`, the reporter runs `npm update --dry-run` and matches proposed changes by installed name and version. Keep installed dependencies in sync with the lock file.
-- Without `node_modules`, it copies `package.json`, `package-lock.json` and the optional project `.npmrc` into a private temporary directory. It runs `npm update --package-lock-only` there, including dev dependencies, compares versions by package name and installation path, then removes the copies. This requires writable temporary storage. It does not install project dependencies or modify the original lock file. The result describes the locked dependency tree. Local paths and workspace packages outside the copied files may not resolve.
+- If `node_modules` is missing or a successful dry run returns an unrecognized result, the reporter copies `package.json`, `package-lock.json` and the optional project `.npmrc` into a private temporary directory. It runs `npm update --package-lock-only` there, including dev dependencies, compares versions by package name and installation path, then removes the copies. This requires writable temporary storage. It does not install project dependencies or modify the original lock file. The result describes the locked dependency tree. Local paths and workspace packages outside the copied files may not resolve. A failed dry run still reports its error immediately.
 
 Both npm checks use `--engine-strict` and `--ignore-scripts`. Use the same Node.js and npm versions as the build when possible.
+
+When a dry run cannot be parsed, the CLI explains why and reports the outcome of the lock comparison. The optional `npm_diagnostic` object contains only reason codes and, for `count_mismatch`, the reported and parsed counts. A successful fallback retains this diagnostic alongside the candidates. If an older dashboard responds with HTTP 422, the reporter retries without the diagnostic.
 
 For `EBADENGINE`, check the running and required versions printed by `send`. Select compatible versions in the shell or scheduled worker that runs the reporter. Verify with `node -v` and `npm -v`, then rerun `send`. Only the reason `engine_mismatch` goes to the dashboard. If it rejects the report with HTTP 422, the reporter retries with `command_failed` for compatibility.
 

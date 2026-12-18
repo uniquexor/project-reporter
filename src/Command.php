@@ -64,6 +64,28 @@
                     $data = Inventory::collect( $root, $framework );
                     self::printCounts( $data );
                     $data = UpdatePlan::collect( $root, $data, $npmHint );
+                    $detail = $data['npm_diagnostic'] ?? [];
+                    if ( isset( $detail['dry_run'] ) ) {
+
+                        $reason = match ( $detail['dry_run'] ) {
+                            'empty_output' => 'no output',
+                            'missing_json' => 'no JSON summary',
+                            'invalid_json' => 'invalid JSON summary',
+                            'invalid_count' => 'missing or invalid changed count',
+                            'count_mismatch' => "reported {$detail['changed']} changes, parsed {$detail['parsed']}",
+                        };
+                        $result = isset( $data['plan_errors']['npm'] ) ? 'failed' : 'succeeded';
+                        fwrite( STDERR, "npm dry run: $reason. Lock comparison $result.\n" );
+                    }
+                    if ( isset( $detail['lock'] ) ) {
+
+                        $reason = match ( $detail['lock'] ) {
+                            'invalid_copy' => 'cannot read the copied npm files',
+                            'inventory_changed' => 'the copied packages differ from the original inventory',
+                            'invalid_result' => 'cannot read the updated lock file',
+                        };
+                        fwrite( STDERR, "npm lock comparison: $reason.\n" );
+                    }
                     foreach ( [ 'composer', 'npm' ] as $group ) {
 
                         if ( !empty( $data[ $group ] ) && !array_key_exists( 'candidate', $data[ $group ][0] ) ) {

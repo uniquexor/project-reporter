@@ -41,13 +41,24 @@
                     'npm', 'update', '--ignore-scripts', '--engine-strict', '--json', '--no-progress',
                     '--no-audit', '--no-fund', '--no-color', '--fetch-retries=1',
                 ];
+                $error = null;
+                $diagnostic = [];
                 if ( is_dir( $root . '/node_modules' ) ) {
 
                     [ $output, $error ] = self::runNpm( $root, [ ...$args, '--dry-run' ], $npmHint );
-                    $inventory['npm'] = self::npm( $inventory['npm'], $output );
-                } else {
+                    if ( $error === null ) {
 
-                    [ $inventory['npm'], $error ] = self::lockPlan( $root, $inventory['npm'], $args, $npmHint );
+                        $inventory['npm'] = self::npm( $inventory['npm'], $output, $diagnostic );
+                    }
+                }
+                // Some npm versions report change counts without parseable package details.
+                if ( $error === null && !array_key_exists( 'candidate', $inventory['npm'][0] ) ) {
+
+                    [ $inventory['npm'], $error ] = self::lockPlan( $root, $inventory['npm'], $args, $npmHint, $diagnostic );
+                }
+                if ( $diagnostic ) {
+
+                    $inventory['npm_diagnostic'] = $diagnostic;
                 }
                 if ( !array_key_exists( 'candidate', $inventory['npm'][0] ) ) {
 
@@ -58,7 +69,7 @@
         }
 
         // npm reports zero changes in lock-only dry runs. Let it write only to a private scratch directory.
-        private static function lockPlan( string $root, array $entries, array $args, ?string &$npmHint ): array {
+        private static function lockPlan( string $root, array $entries, array $args, ?string &$npmHint, array &$diagnostic ): array {
 
             $dir = sys_get_temp_dir() . '/project-reporter-' . bin2hex( random_bytes( 16 ) );
             if ( !@mkdir( $dir, 0700 ) ) {
@@ -79,9 +90,11 @@
                         return [ $entries, 'tempfile_failed' ];
                     }
                 }
+                $stage = 'invalid_copy';
                 $before = Inventory::npmByPath( $dir );
                 if ( array_values( $before ) !== $entries ) {
 
+                    $diagnostic['lock'] = 'inventory_changed';
                     return [ $entries, 'unrecognized_output' ];
                 }
                 [ , $error ] = self::runNpm( $dir, [
@@ -91,9 +104,11 @@
 
                     return [ $entries, $error ];
                 }
+                $stage = 'invalid_result';
                 return [ self::compareLocks( $before, Inventory::npmByPath( $dir ) ), null ];
             } catch ( \RuntimeException ) {
 
+                $diagnostic['lock'] = $stage;
                 return [ $entries, 'unrecognized_output' ];
             } finally {
 
@@ -162,14 +177,31 @@
             return $entries;
         }
 
-        public static function npm( array $entries, string $output ): array {
+        public static function npm( array $entries, string $output, ?array &$diagnostic = null ): array {
 
+            $diagnostic = [];
             // npm 11 includes nested objects inside the summary.
             $start = strpos( $output, '{' );
-            $summary = $start === false ? null : json_decode( substr( $output, $start ), true );
-            preg_match_all( '/^change (\S+) (\S+) => ([a-z0-9._+-]+)\s*$/im', $output, $matches, PREG_SET_ORDER );
-            if ( ( $summary['changed'] ?? null ) !== count( $matches ) ) {
+            if ( $start === false ) {
 
+                $diagnostic['dry_run'] = trim( $output ) === '' ? 'empty_output' : 'missing_json';
+                return $entries;
+            }
+            $summary = json_decode( substr( $output, $start ), true );
+            if ( !is_array( $summary ) ) {
+
+                $diagnostic['dry_run'] = 'invalid_json';
+                return $entries;
+            }
+            if ( !is_int( $summary['changed'] ?? null ) || $summary['changed'] < 0 || $summary['changed'] > 4194304 ) {
+
+                $diagnostic['dry_run'] = 'invalid_count';
+                return $entries;
+            }
+            preg_match_all( '/^change (\S+) (\S+) => ([a-z0-9._+-]+)\s*$/im', $output, $matches, PREG_SET_ORDER );
+            if ( $summary['changed'] !== count( $matches ) ) {
+
+                $diagnostic = [ 'dry_run' => 'count_mismatch', 'changed' => $summary['changed'], 'parsed' => count( $matches ) ];
                 return $entries;
             }
             $changes = [];
