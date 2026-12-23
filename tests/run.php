@@ -12,7 +12,7 @@
         throw new RuntimeException( 'Project Node.js and npm versions do not match PATH.' );
     }
     $runtimeId = substr( hash( 'sha256', "php\n" . ( realpath( PHP_BINARY ) ?: PHP_BINARY ) . "\n" . ( php_ini_loaded_file() ?: '' ) ), 0, 24 );
-    if ( $inventory['environment']['php_id'] !== $runtimeId || $inventory['reporter_version'] !== '0.1.9' ) {
+    if ( $inventory['environment']['php_id'] !== $runtimeId || $inventory['reporter_version'] !== '0.1.10' ) {
         throw new RuntimeException( 'Runtime identification failed.' );
     }
     $composer = $inventory['composer'];
@@ -137,6 +137,28 @@
     if ( UpdatePlan::npm( $npm, $nested ) !== UpdatePlan::npm( $npm, $output ) ) {
 
         throw new RuntimeException( 'Nested npm summary was not recognized.' );
+    }
+
+    $structured = [
+        'changed' => 2,
+        'change' => [
+            [ 'from' => [ 'name' => '@example/ui', 'version' => '2.0' ], 'to' => [ 'name' => '@example/ui', 'version' => '2.1.0' ] ],
+            [ 'from' => [ 'name' => '@example/ui', 'version' => '3.1.1' ], 'to' => [ 'name' => '@example/ui', 'version' => '3.2.0' ] ],
+        ],
+    ];
+    foreach ( [ '', "change @example/ui 3.1.1 => 3.9.0\nchange @example/ui 2.0 => 2.9.0\n" ] as $prefix ) {
+
+        $result = UpdatePlan::npm( $npm, $prefix . json_encode( $structured ), $detail );
+        if ( array_column( $result, 'candidate' ) !== [ '3.2.0', null, '2.1.0' ] || $detail !== [] ) {
+
+            throw new RuntimeException( 'A complete npm JSON change list should take priority without a diagnostic.' );
+        }
+    }
+    unset( $structured['change'][1]['to']['version'] );
+    if ( UpdatePlan::npm( $npm, json_encode( $structured ), $detail ) !== $npm
+        || $detail !== [ 'dry_run' => 'count_mismatch', 'changed' => 2, 'parsed' => 1 ] ) {
+
+        throw new RuntimeException( 'Incomplete npm JSON must retain the diagnostic and trigger lock comparison.' );
     }
 
     $failure = [ 'code' => 'EBADENGINE', 'detail' => "private text\nRequired: {\"node\":\">=22\"}\nActual:   {\"node\":\"v20.20.0\",\"npm\":\"11.12.1\"}" ];

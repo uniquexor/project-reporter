@@ -38,7 +38,7 @@
 
             return [
                 'schema_version' => 1,
-                'reporter_version' => '0.1.9',
+                'reporter_version' => '0.1.10',
                 'environment' => self::environment( $groups, $root ) + $framework,
             ] + $groups;
         }

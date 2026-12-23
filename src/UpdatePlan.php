@@ -198,14 +198,41 @@
                 $diagnostic['dry_run'] = 'invalid_count';
                 return $entries;
             }
-            preg_match_all( '/^change (\S+) (\S+) => ([a-z0-9._+-]+)\s*$/im', $output, $matches, PREG_SET_ORDER );
-            if ( $summary['changed'] !== count( $matches ) ) {
+            $matches = [];
+            $list = $summary['change'] ?? [];
+            $validList = is_array( $list ) && array_is_list( $list );
+            if ( $validList ) {
 
-                $diagnostic = [ 'dry_run' => 'count_mismatch', 'changed' => $summary['changed'], 'parsed' => count( $matches ) ];
-                return $entries;
+                foreach ( $list as $change ) {
+
+                    $name = $change['from']['name'] ?? null;
+                    $current = $change['from']['version'] ?? null;
+                    $target = $change['to']['version'] ?? null;
+                    if ( is_string( $name ) && $name !== '' && $name === ( $change['to']['name'] ?? null )
+                        && is_string( $current ) && $current !== ''
+                        && is_string( $target ) && preg_match( '/^[a-z0-9._+-]+$/iD', $target ) ) {
+
+                        $matches[] = [ $name, $current, $target ];
+                    }
+                }
+            }
+            // Older npm versions print individual changes before the JSON summary.
+            if ( !$validList || count( $list ) !== $summary['changed'] || count( $matches ) !== $summary['changed'] ) {
+
+                preg_match_all( '/^change (\S+) (\S+) => ([a-z0-9._+-]+)\s*$/im', substr( $output, 0, $start ), $lines, PREG_SET_ORDER );
+                if ( $summary['changed'] !== count( $lines ) ) {
+
+                    $diagnostic = [ 'dry_run' => 'count_mismatch', 'changed' => $summary['changed'], 'parsed' => max( count( $matches ), count( $lines ) ) ];
+                    return $entries;
+                }
+                $matches = [];
+                foreach ( $lines as [ , $name, $current, $target ] ) {
+
+                    $matches[] = [ $name, $current, $target ];
+                }
             }
             $changes = [];
-            foreach ( $matches as [ , $name, $current, $target ] ) {
+            foreach ( $matches as [ $name, $current, $target ] ) {
 
                 if ( version_compare( $target, $current, '>' ) ) {
 
