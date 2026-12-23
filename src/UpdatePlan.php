@@ -21,55 +21,108 @@
         public static function collect( string $root, array $inventory, ?string &$npmHint = null ): array {
 
             $npmHint = null;
-            if ( isset( $inventory['composer'] ) ) {
-
-                $options = [ '--no-ansi', '--no-plugins', '--no-scripts', '--no-interaction' ];
-                [ $output, $error ] = self::run( $root, [
-                    'composer', 'update', '--dry-run', '--no-install', '--no-audit', '--no-progress', ...$options,
-                ] );
-                $inventory['composer'] = self::composer( $inventory['composer'], $output );
-                if ( $inventory['composer'] && !array_key_exists( 'candidate', $inventory['composer'][0] ) ) {
-
-                    $inventory['plan_errors']['composer'] = $error ?? 'unrecognized_output';
-                }
-                [ $audit ] = self::run( $root, [ 'composer', 'audit', '--locked', '--format=json', ...$options ], true );
-                $inventory['composer'] = self::audit( $inventory['composer'], $audit );
-            }
+            $tasks = [];
             if ( !empty( $inventory['npm'] ) ) {
-
-                $args = [
-                    'npm', 'update', '--ignore-scripts', '--engine-strict', '--json', '--no-progress',
-                    '--no-audit', '--no-fund', '--no-color', '--fetch-retries=1',
-                ];
-                $error = null;
-                $diagnostic = [];
-                if ( is_dir( $root . '/node_modules' ) ) {
-
-                    [ $output, $error ] = self::runNpm( $root, [ ...$args, '--dry-run' ], $npmHint );
-                    if ( $error === null ) {
-
-                        $inventory['npm'] = self::npm( $inventory['npm'], $output, $diagnostic );
-                    }
-                }
-                // Some npm versions report change counts without parseable package details.
-                if ( $error === null && !array_key_exists( 'candidate', $inventory['npm'][0] ) ) {
-
-                    [ $inventory['npm'], $error ] = self::lockPlan( $root, $inventory['npm'], $args, $npmHint, $diagnostic );
-                }
-                if ( $diagnostic ) {
-
-                    $inventory['npm_diagnostic'] = $diagnostic;
-                }
-                if ( !array_key_exists( 'candidate', $inventory['npm'][0] ) ) {
-
-                    $inventory['plan_errors']['npm'] = $error ?? 'unrecognized_output';
-                }
+                $tasks[] = self::checkNpm( $root, $inventory, $npmHint );
             }
+            if ( isset( $inventory['composer'] ) ) {
+                $tasks[] = self::checkComposer( $root, $inventory );
+            }
+            self::wait( $tasks );
             return $inventory;
         }
 
+        // Poll both processes so each keeps its own deadline and output limit.
+        private static function wait( array $tasks ): void {
+
+            foreach ( $tasks as $task ) {
+                $task->rewind();
+            }
+            while ( $tasks ) {
+                $tasks = array_filter( $tasks, static fn( $task ) => $task->valid() );
+                if ( $tasks ) {
+                    usleep( 100000 );
+                    foreach ( $tasks as $task ) {
+                        $task->next();
+                    }
+                }
+            }
+        }
+
+        private static function checkComposer( string $root, array &$inventory ): \Generator {
+
+            $options = [ '--no-ansi', '--no-plugins', '--no-scripts', '--no-interaction' ];
+            [ $output, $error ] = yield from self::process( $root, [
+                'composer', 'update', '--dry-run', '--no-install', '--no-audit', '--no-progress', ...$options,
+            ] );
+            $inventory['composer'] = self::composer( $inventory['composer'], $output );
+            if ( $inventory['composer'] && !array_key_exists( 'candidate', $inventory['composer'][0] ) ) {
+
+                $inventory['plan_errors']['composer'] = $error ?? 'unrecognized_output';
+            }
+            [ $audit ] = yield from self::process( $root, [ 'composer', 'audit', '--locked', '--format=json', ...$options ], true );
+            $inventory['composer'] = self::audit( $inventory['composer'], $audit );
+        }
+
+        private static function checkNpm( string $root, array &$inventory, ?string &$npmHint ): \Generator {
+
+            // Keep the marker outside the checkout. Never extend the interval on a cache hit.
+            $home = getenv( 'HOME' ) ?: getenv( 'USERPROFILE' );
+            $marker = null;
+            $warm = false;
+            if ( $home && is_dir( $home ) ) {
+                $dir = $home . '/.cache/project-reporter';
+                if ( is_dir( $dir ) || @mkdir( $dir, 0700, true ) ) {
+                    $marker = $dir . '/npm-' . hash( 'sha256', realpath( $root ) ?: $root );
+                    $key = hash( 'sha256', json_encode( [
+                        @hash_file( 'sha256', "$root/package.json" ), @hash_file( 'sha256', "$root/package-lock.json" ),
+                        @hash_file( 'sha256', "$root/.npmrc" ), @hash_file( 'sha256', "$home/.npmrc" ),
+                        $inventory['environment']['node'] ?? null, $inventory['environment']['npm'] ?? null,
+                    ] ) );
+                    clearstatcache( true, $marker );
+                    $age = time() - (int) @filemtime( $marker );
+                    $warm = $age >= 0 && $age < 900 && @file_get_contents( $marker ) === $key;
+                }
+            }
+            $args = [
+                'npm', 'update', '--ignore-scripts', '--engine-strict', '--json', '--no-progress',
+                '--no-audit', '--no-fund', '--no-color', '--fetch-retries=1',
+            ];
+            $error = null;
+            $diagnostic = [];
+            if ( is_dir( $root . '/node_modules' ) ) {
+
+                [ $output, $error ] = yield from self::runNpm( $root, [
+                    ...$args, '--dry-run', $warm ? '--prefer-offline' : '--prefer-online',
+                ], $npmHint );
+                if ( $error === null ) {
+
+                    $inventory['npm'] = self::npm( $inventory['npm'], $output, $diagnostic );
+                }
+            }
+            // Some npm versions report change counts without parseable package details.
+            if ( $error === null && !array_key_exists( 'candidate', $inventory['npm'][0] ) ) {
+
+                $args[] = $warm || isset( $output ) ? '--prefer-offline' : '--prefer-online';
+                [ $inventory['npm'], $error ] = yield from self::lockPlan( $root, $inventory['npm'], $args, $npmHint, $diagnostic );
+            }
+            if ( $diagnostic ) {
+
+                $inventory['npm_diagnostic'] = $diagnostic;
+            }
+            if ( !array_key_exists( 'candidate', $inventory['npm'][0] ) ) {
+
+                $inventory['plan_errors']['npm'] = $error ?? 'unrecognized_output';
+                if ( $warm ) {
+                    @unlink( $marker );
+                }
+            } elseif ( $marker !== null && !$warm ) {
+                @file_put_contents( $marker, $key, LOCK_EX );
+            }
+        }
+
         // npm reports zero changes in lock-only dry runs. Let it write only to a private scratch directory.
-        private static function lockPlan( string $root, array $entries, array $args, ?string &$npmHint, array &$diagnostic ): array {
+        private static function lockPlan( string $root, array $entries, array $args, ?string &$npmHint, array &$diagnostic ): \Generator {
 
             $dir = sys_get_temp_dir() . '/project-reporter-' . bin2hex( random_bytes( 16 ) );
             if ( !@mkdir( $dir, 0700 ) ) {
@@ -97,7 +150,7 @@
                     $diagnostic['lock'] = 'inventory_changed';
                     return [ $entries, 'unrecognized_output' ];
                 }
-                [ , $error ] = self::runNpm( $dir, [
+                [ , $error ] = yield from self::runNpm( $dir, [
                     ...$args, '--package-lock-only', '--package-lock=true', '--dry-run=false', '--include=dev', '--global=false',
                 ], $npmHint );
                 if ( $error !== null ) {
@@ -249,9 +302,9 @@
             return $entries;
         }
 
-        private static function runNpm( string $root, array $args, ?string &$hint ): array {
+        private static function runNpm( string $root, array $args, ?string &$hint ): \Generator {
 
-            [ $output, $error ] = self::run( $root, $args );
+            [ $output, $error ] = yield from self::process( $root, $args );
             if ( $error === 'command_failed' ) {
 
                 $hint = self::engineHint( $output );
@@ -295,6 +348,13 @@
         /** Capture only machine-readable results. Never include command diagnostics or repository URLs in the report. */
         private static function run( string $root, array $args, bool $audit = false, int $seconds = 180 ): array {
 
+            $task = self::process( $root, $args, $audit, $seconds );
+            self::wait( [ $task ] );
+            return $task->getReturn();
+        }
+
+        private static function process( string $root, array $args, bool $audit = false, int $seconds = 180 ): \Generator {
+
             if ( !function_exists( 'proc_open' ) ) {
 
                 return [ '', 'proc_open_unavailable' ];
@@ -318,18 +378,23 @@
                 return [ '', 'start_failed' ];
             }
             $deadline = time() + $seconds;
-            while ( ( $status = proc_get_status( $process ) )['running'] ) {
-
-                $timeout = time() >= $deadline;
-                if ( $timeout || fstat( $file )['size'] > 4194304 ) {
-
-                    proc_terminate( $process, 9 );
-                    proc_close( $process );
-                    return [ '', $timeout ? 'timeout' : 'output_limit' ];
+            try {
+                while ( ( $status = proc_get_status( $process ) )['running'] ) {
+                    $timeout = time() >= $deadline;
+                    if ( $timeout || fstat( $file )['size'] > 4194304 ) {
+                        return [ '', $timeout ? 'timeout' : 'output_limit' ];
+                    }
+                    yield;
                 }
-                usleep( 100000 );
+            } finally {
+                if ( $status['running'] ?? true ) {
+                    proc_terminate( $process, 9 );
+                }
+                proc_close( $process );
             }
-            proc_close( $process );
+            if ( fstat( $file )['size'] > 4194304 ) {
+                return [ '', 'output_limit' ];
+            }
             if ( !in_array( $status['exitcode'], $audit ? [ 0, 1, 2, 3 ] : [ 0 ], true ) ) {
 
                 if ( in_array( $status['exitcode'], [ 127, 9009 ], true ) ) {

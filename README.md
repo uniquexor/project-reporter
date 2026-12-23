@@ -1,5 +1,7 @@
 # Project Reporter
 
+Version 0.1.12 runs npm checks alongside the Composer dry run and audit. Each command keeps its own timeout. After a successful online check, the reporter prefers cached npm metadata for up to 15 minutes. Newly published versions may appear after that interval. Changes to package.json, package-lock.json, the project or user .npmrc, or reported Node/npm versions trigger revalidation. A per-project marker in ~/.cache/project-reporter stores the input fingerprint. The isolated lock comparison reuses metadata fetched by the dry run.
+
 A framework-independent PHP CLI and library for sending a Composer and npm dependency inventory to a Project Dashboard endpoint.
 
 Version 0.1.11 advertises protocol 2 and supported Composer and npm checks. A 422 response from an older dashboard triggers a retry without the optional component metadata.
