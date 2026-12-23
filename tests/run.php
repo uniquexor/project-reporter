@@ -12,7 +12,8 @@
         throw new RuntimeException( 'Project Node.js and npm versions do not match PATH.' );
     }
     $runtimeId = substr( hash( 'sha256', "php\n" . ( realpath( PHP_BINARY ) ?: PHP_BINARY ) . "\n" . ( php_ini_loaded_file() ?: '' ) ), 0, 24 );
-    if ( $inventory['environment']['php_id'] !== $runtimeId || $inventory['reporter_version'] !== '0.1.10' ) {
+    if ( $inventory['environment']['php_id'] !== $runtimeId || $inventory['reporter_version'] !== '0.1.11'
+        || $inventory['component']['protocol'] !== 2 || !in_array( 'npm.plan', $inventory['component']['capabilities'], true ) ) {
         throw new RuntimeException( 'Runtime identification failed.' );
     }
     $composer = $inventory['composer'];

@@ -2,7 +2,7 @@
 
 A framework-independent PHP CLI and library for sending a Composer and npm dependency inventory to a Project Dashboard endpoint.
 
-Version 0.1.10 reads structured npm dry-run changes and retains the text parser and isolated lock comparison for incomplete results.
+Version 0.1.11 advertises protocol 2 and supported Composer and npm checks. A 422 response from an older dashboard triggers a retry without the optional component metadata.
 
 Since 0.1.8 the reporter reports the exact Node.js and npm versions for projects with an npm lockfile. It runs `node --version` and `npm --version` in the project directory using its own PATH. If either probe fails, the dashboard can still use the server inventory. No executable paths are transmitted.
 

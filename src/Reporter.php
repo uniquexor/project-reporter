@@ -92,6 +92,11 @@
                 throw new RuntimeException( 'Transport error ' . curl_errno( $curl ) );
             }
 
+            if ( $code === 422 && isset( $inventory['component'] ) ) {
+                unset( $inventory['component'] );
+                $this->send( $inventory, $test );
+                return;
+            }
             if ( $code === 422 && isset( $inventory['npm_diagnostic'] ) ) {
 
                 unset( $inventory['npm_diagnostic'] );

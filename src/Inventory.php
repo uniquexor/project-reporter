@@ -38,7 +38,8 @@
 
             return [
                 'schema_version' => 1,
-                'reporter_version' => '0.1.10',
+                'reporter_version' => '0.1.11',
+                'component' => [ 'version' => '0.1.11', 'protocol' => 2, 'capabilities' => [ 'composer.plan', 'npm.plan', 'npm.diagnostic' ] ],
                 'environment' => self::environment( $groups, $root ) + $framework,
             ] + $groups;
         }
